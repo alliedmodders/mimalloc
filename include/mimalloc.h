@@ -186,6 +186,17 @@ mi_decl_export void mi_register_output(mi_output_fun* out, void* arg) mi_attr_no
 typedef void (mi_cdecl mi_error_fun)(int err, void* arg);
 mi_decl_export void mi_register_error(mi_error_fun* fun, void* arg);
 
+#ifdef _WIN32
+typedef void* (__stdcall *mi_virtualalloc_t)(void* addr, size_t size, unsigned long alloc_type, unsigned long protect);
+typedef void* (__stdcall *mi_virtualalloc2_t)(void* process, void* addr, size_t size, unsigned long alloc_type, unsigned long protect, void* params, unsigned long param_count);
+
+mi_decl_export void mi_register_virtualalloc_callback(mi_virtualalloc_t callback) mi_attr_noexcept;
+mi_decl_export void mi_register_virtualalloc2_callback(mi_virtualalloc2_t callback) mi_attr_noexcept;
+#else
+typedef void* (*mi_mmap_t)(void* addr, size_t size, int prot, int flags, int fd, size_t offset);
+mi_decl_export void mi_register_mmap_callback(mi_mmap_t callback) mi_attr_noexcept;
+#endif
+
 mi_decl_export void mi_collect(bool force)      mi_attr_noexcept;
 mi_decl_export int  mi_version(void)            mi_attr_noexcept;
 mi_decl_export void mi_options_print(void)      mi_attr_noexcept;

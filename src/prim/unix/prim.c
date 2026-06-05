@@ -25,6 +25,12 @@ terms of the MIT license. A copy of the license can be found in the file
 #include "mimalloc/prim.h"
 
 #include <sys/mman.h>  // mmap
+
+static mi_mmap_t _mi_mmap_callback = NULL;
+mi_decl_export void mi_register_mmap_callback(mi_mmap_t callback) mi_attr_noexcept {
+  _mi_mmap_callback = callback;
+}
+
 #include <unistd.h>    // sysconf, sleep
 #include <fcntl.h>     // open, close, read, access
 #include <stdlib.h>    // getenv, arc4random_buf
@@ -263,7 +269,12 @@ static int unix_madvise(void* addr, size_t size, int advice) {
 }
 
 static void* unix_mmap_prim(void* addr, size_t size, int protect_flags, int flags, int fd) {
-  void* p = mmap(addr, size, protect_flags, flags, fd, 0 /* offset */);
+  void* p = NULL;
+  if (_mi_mmap_callback) {
+    p = _mi_mmap_callback(addr, size, protect_flags, flags, fd, 0);
+  } else {
+    p = mmap(addr, size, protect_flags, flags, fd, 0 /* offset */);
+  }
   #if defined(__linux__) && defined(PR_SET_VMA)
   if (p!=MAP_FAILED && p!=NULL) {
     prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, p, size, "mimalloc");

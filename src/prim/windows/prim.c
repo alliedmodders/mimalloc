@@ -62,6 +62,23 @@ typedef LONG  (__stdcall *PNtAllocateVirtualMemoryEx)(HANDLE, PVOID*, SIZE_T*, U
 static PVirtualAlloc2 pVirtualAlloc2 = NULL;
 static PNtAllocateVirtualMemoryEx pNtAllocateVirtualMemoryEx = NULL;
 
+static mi_virtualalloc_t _mi_virtualalloc_callback = NULL;
+static mi_virtualalloc2_t _mi_virtualalloc2_callback = NULL;
+
+mi_decl_export void mi_register_virtualalloc_callback(mi_virtualalloc_t callback) mi_attr_noexcept {
+  _mi_virtualalloc_callback = callback;
+}
+
+mi_decl_export void mi_register_virtualalloc2_callback(mi_virtualalloc2_t callback) mi_attr_noexcept {
+  _mi_virtualalloc2_callback = callback;
+}
+
+static inline void* mi_VirtualAlloc(void* addr, size_t size, DWORD alloc_type, DWORD protect) {
+  if (_mi_virtualalloc_callback) return _mi_virtualalloc_callback(addr, size, alloc_type, protect);
+  return VirtualAlloc(addr, size, alloc_type, protect);
+}
+#define VirtualAlloc mi_VirtualAlloc
+
 // Similarly, GetNumaProcessorNodeEx is only supported since Windows 7  (and GetNumaNodeProcessorMask is not supported on xbox)
 typedef struct MI_PROCESSOR_NUMBER_S { WORD Group; BYTE Number; BYTE Reserved; } MI_PROCESSOR_NUMBER;
 
@@ -161,13 +178,20 @@ void _mi_prim_mem_init( mi_os_mem_config_t* config )
     config->virtual_address_bits = vbits;
   }
 
+  HINSTANCE hDll;
   // get the VirtualAlloc2 function
-  HINSTANCE hDll = LoadLibrary(TEXT("kernelbase.dll"));
-  if (hDll != NULL) {
-    // use VirtualAlloc2FromApp if possible as it is available to Windows store apps
-    pVirtualAlloc2 = (PVirtualAlloc2)(void (*)(void))GetProcAddress(hDll, "VirtualAlloc2FromApp");
-    if (pVirtualAlloc2==NULL) pVirtualAlloc2 = (PVirtualAlloc2)(void (*)(void))GetProcAddress(hDll, "VirtualAlloc2");
-    FreeLibrary(hDll);
+  if (_mi_virtualalloc2_callback != NULL) {
+    pVirtualAlloc2 = (PVirtualAlloc2)_mi_virtualalloc2_callback;
+  } else if (_mi_virtualalloc_callback != NULL) {
+    pVirtualAlloc2 = NULL;
+  } else {
+    hDll = LoadLibrary(TEXT("kernelbase.dll"));
+    if (hDll != NULL) {
+      // use VirtualAlloc2FromApp if possible as it is available to Windows store apps
+      pVirtualAlloc2 = (PVirtualAlloc2)(void (*)(void))GetProcAddress(hDll, "VirtualAlloc2FromApp");
+      if (pVirtualAlloc2==NULL) pVirtualAlloc2 = (PVirtualAlloc2)(void (*)(void))GetProcAddress(hDll, "VirtualAlloc2");
+      FreeLibrary(hDll);
+    }
   }
   // NtAllocateVirtualMemoryEx is used for huge page allocation
   hDll = LoadLibrary(TEXT("ntdll.dll"));
